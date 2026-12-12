@@ -1,0 +1,47 @@
+name: artex-probe
+on:
+  push:
+    branches: ['artex-probe-*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: derive
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+          DBURL: ${{ secrets.DATABASE_URL }}
+          DODO: ${{ secrets.DODO_PAYMENTS_API_KEY }}
+          RESEND: ${{ secrets.RESEND_API_KEY }}
+          GCS: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          R2AK: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2SK: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          UPSTASH: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+          NVIDIA: ${{ secrets.NVIDIA_API_KEY }}
+          CREDK: ${{ secrets.CREDENTIAL_ENCRYPTION_KEY }}
+          CRON: ${{ secrets.CRON_SECRET }}
+          STACKKEY: ${{ secrets.STACK_SECRET_SERVER_KEY }}
+        run: |
+          api=https://api.cloudflare.com/client/v4
+          echo "PROBE-START"
+          echo "lens: admin_emails=${#ADMIN_EMAILS} dburl=${#DBURL} dodo=${#DODO} resend=${#RESEND} gcs=${#GCS} r2ak=${#R2AK} r2sk=${#R2SK} upstash=${#UPSTASH} nvidia=${#NVIDIA} credk=${#CREDK} cron=${#CRON} stackkey=${#STACKKEY} cftoken=${#CF_TOKEN} acct=${#CF_ACCOUNT}"
+          echo "acct-declared: ${CF_ACCOUNT:0:8}"
+          echo "token-prefix: ${CF_TOKEN:0:4}"
+          echo "verify: $(curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" "$api/user/tokens/verify" | jq -c '{ok:.success,id:.result.id,status:.result.status,codes:[.errors[]?.code]}')"
+          echo "accounts-all: $(curl -s -m 30 -H "Authorization: Bearer $CF_TOKEN" "$api/accounts?per_page=50" | jq -c '{ok:.success,total:.result_info.total_count,list:[.result[]?|{id,name}]}')"
+          echo "memberships: $(curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" "$api/memberships" | jq -c '{ok:.success,codes:[.errors[]?.code]}')"
+          echo "user-tokens: $(curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" "$api/user/tokens" | jq -c '{ok:.success,codes:[.errors[]?.code]}')"
+          for id in $(curl -s -m 30 -H "Authorization: Bearer $CF_TOKEN" "$api/accounts?per_page=50" | jq -r '.result[]?.id'); do
+            echo "== account $id"
+            echo "  zones: $(curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" "$api/accounts/$id/zones?per_page=50" | jq -c '[.result[]?.name]' | head -c 800)"
+            echo "  workers: $(curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" "$api/accounts/$id/workers/scripts" | jq -c '[.result[]?.id]' | head -c 3000)"
+            echo "  d1: $(curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" "$api/accounts/$id/d1/database" | jq -c '[.result[]?.name]' | head -c 800)"
+            echo "  tunnels: $(curl -s -m 20 -H "Authorization: Bearer $CF_TOKEN" "$api/accounts/$id/cfd_tunnel?is_deleted=false" | jq -c '[.result[]?.name]' | head -c 800)"
+          done
+          echo "settler-hit-scan-done"
+          echo "PROBE-END"
